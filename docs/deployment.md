@@ -11,6 +11,12 @@ GitHub Actions kiểm tra mã nguồn, build image bằng `Dockerfile`, đẩy i
 
 Nginx của mỗi môi trường có thể trỏ tới `http://127.0.0.1:3006` trên VPS tương ứng. Ngoài ra, do AnSanWeb tham gia mạng nội bộ Docker `default_network` (giống hệ thống ERP), Nginx chạy trong cùng mạng này có thể proxy trực tiếp bằng container name (ví dụ: `http://ansanweb-staging:3006` hoặc `http://ansanweb-production:3006`) mà không phụ thuộc vào cổng host công khai.
 
+## Tên project Docker Compose
+
+Workflow đặt tên project và container là `ansanweb-production` hoặc `ansanweb-staging`. Khi chạy local, Compose dùng `ansanweb-local`. Không đặt `COMPOSE_PROJECT_NAME=production` hoặc `staging` trong `.env` vì các ứng dụng khác trên VPS có thể dùng chung tên đó.
+
+Lần deploy đầu tiên sẽ tạm dừng container AnSan cũ để giải phóng cổng 3006 sau khi tải image mới. Workflow kiểm tra nhãn project, service và thư mục trước khi dừng. Nếu kiểm tra sức khỏe thất bại, workflow khởi động lại container cũ. Khi thành công, workflow xóa container cũ. Không chạy `docker compose down` trên project dùng chung.
+
 ## Chuẩn bị VPS
 
 VPS cần Docker Engine, Docker Compose v2 và một tài khoản SSH có quyền chạy Docker:
@@ -81,12 +87,13 @@ curl --fail http://127.0.0.1:3006/
 
 ```bash
 cd /opt/ansanweb/production
+export COMPOSE_PROJECT_NAME=ansanweb-production
 docker compose ps
 curl --fail http://127.0.0.1:3006/api/health
 docker compose logs --tail=100
 ```
 
-Staging dùng thư mục `/opt/ansanweb/staging` và cổng `3006`.
+Staging dùng thư mục `/opt/ansanweb/staging`, project `ansanweb-staging` và cổng `3006`.
 
 ## Rollback thủ công
 
@@ -94,12 +101,13 @@ Mỗi image có tag bất biến dạng `sha-<commit SHA đầy đủ>`. Để r
 
 ```bash
 cd /opt/ansanweb/production
-export IMAGE_NAME=ghcr.io/<github-owner>/<repository>
-export IMAGE_TAG=sha-<commit-sha>
-export HOST_PORT=3006
-export CONTAINER_NAME=ansanweb-production
-docker compose pull
-docker compose up -d --remove-orphans
+export COMPOSE_PROJECT_NAME=ansanweb-production
+image='ghcr.io/chung2310/ansanweb:sha-<commit-sha>'
+docker pull "$image" && docker compose -f docker-compose.yml -f - up -d --no-build ansanweb <<EOF
+services:
+  ansanweb:
+    image: $image
+EOF
 docker compose ps
 curl --fail http://127.0.0.1:3006/api/health
 ```

@@ -100,7 +100,7 @@ jobs:
       - name: Set Staging Image Tag
         if: github.ref_name == 'develop'
         run: |
-          sed -i 's/:latest/:develop/g' docker-compose.yml
+          sed -i 's/:latest/:develop/g; s/ansanweb-local/ansanweb-staging/g' docker-compose.yml
 
       - name: Copy Compose file to staging
         if: github.ref_name == 'develop'
@@ -110,7 +110,7 @@ jobs:
           username: ${{ secrets.SSH_USER }}
           key: ${{ secrets.SSH_KEY }}
           port: ${{ secrets.SSH_PORT || '22' }}
-          source: docker-compose.yml
+          source: docker-compose.yml,.github/scripts/migrate-compose.sh
           target: /opt/ansanweb/staging
 
       - name: Deploy staging
@@ -131,12 +131,14 @@ jobs:
             set -eu
             mkdir -p "$TARGET_DIR"
             cd "$TARGET_DIR"
+            export COMPOSE_PROJECT_NAME=ansanweb-staging
             umask 077
             printf '%s' "$ENV_FILE_CONTENT" > .env
             printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io -u "$REGISTRY_USER" --password-stdin
             docker compose pull
             docker network create default_network || true
-            docker compose up -d --remove-orphans
+            . ./.github/scripts/migrate-compose.sh
+            docker compose up -d --no-build
             CONTAINER_ID=$(docker compose ps -q ansanweb)
             for attempt in $(seq 1 30); do
               STATUS=$(docker inspect --format='{{.State.Health.Status}}' "$CONTAINER_ID")
@@ -151,7 +153,7 @@ jobs:
       - name: Set Production Image Tag
         if: github.ref_name == 'production'
         run: |
-          sed -i 's/:latest/:production/g' docker-compose.yml
+          sed -i 's/:latest/:production/g; s/ansanweb-local/ansanweb-production/g' docker-compose.yml
 
       - name: Copy Compose file to production
         if: github.ref_name == 'production'
@@ -161,7 +163,7 @@ jobs:
           username: ${{ secrets.SSH_USER_PROD }}
           key: ${{ secrets.SSH_KEY_PROD }}
           port: ${{ secrets.SSH_PORT_PROD || '22' }}
-          source: docker-compose.yml
+          source: docker-compose.yml,.github/scripts/migrate-compose.sh
           target: /opt/ansanweb/production
 
       - name: Deploy production
@@ -182,6 +184,7 @@ jobs:
             set -eu
             mkdir -p "$TARGET_DIR"
             cd "$TARGET_DIR"
+            export COMPOSE_PROJECT_NAME=ansanweb-production
             IMAGE_REF="ghcr.io/chung2310/ansanweb:production"
             previous_container=$(docker compose -f docker-compose.yml ps -q ansanweb)
             previous_image=""
@@ -202,6 +205,7 @@ jobs:
                 docker compose -f docker-compose.yml up -d --no-deps --no-build ansanweb
               fi
             }
+            . ./.github/scripts/migrate-compose.sh
             if ! docker compose -f docker-compose.yml up -d --no-build; then
               rollback
               exit 1

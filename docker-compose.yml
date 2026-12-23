@@ -1,5 +1,8 @@
+name: ansanweb-local
+
 services:
   ansanweb:
+    container_name: ansanweb-local
     image: ghcr.io/chung2310/ansanweb:latest
     build: .
     restart: always
